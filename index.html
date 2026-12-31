@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solana Yield Agent — Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0f19; --bg-card: #121826; --bg-hover: #1a2234; --border: #1e293b;
+      --text: #e2e8f0; --text-muted: #94a3b8; --accent: #14f195; --purple: #9945ff;
+      --blue: #3b82f6; --yellow: #f59e0b; --red: #ef4444; --green: #22c55e;
+      --radius: 12px; --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
+    body::before { content: ''; position: fixed; top: -20%; left: -10%; width: 50%; height: 50%; background: radial-gradient(circle, rgba(153,69,255,0.12) 0%, transparent 70%); pointer-events: none; z-index: 0; }
+    body::after { content: ''; position: fixed; bottom: -10%; right: -10%; width: 40%; height: 40%; background: radial-gradient(circle, rgba(20,241,149,0.08) 0%, transparent 70%); pointer-events: none; z-index: 0; }
+    .container { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 24px 20px 60px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 32px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo-icon { width: 42px; height: 42px; background: linear-gradient(135deg, #14f195, #9945ff); border-radius: 10px; display: grid; place-items: center; font-size: 22px; }
+    .logo h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+    .logo span { display: block; font-size: 0.75rem; color: var(--text-muted); font-weight: 500; }
+    .status-pill { display: inline-flex; align-items: center; gap: 8px; background: var(--bg-card); border: 1px solid var(--border); padding: 8px 14px; border-radius: 999px; font-size: 0.85rem; font-weight: 500; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+    .status-dot.offline { background: var(--red); box-shadow: 0 0 8px var(--red); animation: none; }
+    .status-dot.sim { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 28px; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; transition: border-color 0.2s; }
+    .stat-card:hover { border-color: #334155; }
+    .stat-label { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+    .stat-value { font-size: 1.55rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: -0.03em; }
+    .stat-value.green { color: var(--accent); } .stat-value.purple { color: var(--purple); } .stat-value.blue { color: var(--blue); }
+    .stat-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
+    .main-grid { display: grid; grid-template-columns: 1fr 340px; gap: 24px; }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+    .card-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+    .card-header h2 { font-size: 1rem; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th { text-align: left; padding: 12px 16px; color: var(--text-muted); font-weight: 500; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(0,0,0,0.2); }
+    td { padding: 13px 16px; border-top: 1px solid var(--border); vertical-align: middle; }
+    tr:hover td { background: var(--bg-hover); }
+    .rank { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--text-muted); width: 36px; }
+    .protocol-badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+    .protocol-jito { background: rgba(153,69,255,0.2); color: #c4b5fd; }
+    .protocol-marinade { background: rgba(59,130,246,0.2); color: #93c5fd; }
+    .protocol-kamino { background: rgba(20,241,149,0.15); color: #6ee7b7; }
+    .protocol-marginfi { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .protocol-drift { background: rgba(239,68,68,0.15); color: #fca5a5; }
+    .protocol-raydium { background: rgba(56,189,248,0.15); color: #7dd3fc; }
+    .protocol-meteora { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+    .protocol-orca { background: rgba(251,146,60,0.2); color: #fdba74; }
+    .apy { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--accent); }
+    .risk-bar { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; width: 60px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .risk-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); }
+    .tvl { font-family: 'JetBrains Mono', monospace; color: var(--text-muted); font-size: 0.82rem; }
+    .sidebar { display: flex; flex-direction: column; gap: 20px; }
+    .decision-box { padding: 20px; }
+    .decision-action { display: inline-flex; align-items: center; gap: 8px; font-size: 1.1rem; font-weight: 700; margin-bottom: 10px; }
+    .decision-action.hold { color: var(--yellow); } .decision-action.rebalance { color: var(--accent); } .decision-action.enter { color: var(--blue); }
+    .decision-reason { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px; }
+    .confidence { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; }
+    .confidence-bar { flex: 1; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+    .confidence-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.6s ease; }
+    .controls { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+    label { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; display: block; }
+    select, button { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-family: inherit; font-size: 0.9rem; cursor: pointer; transition: all 0.15s; }
+    select:hover, button:hover { border-color: #475569; }
+    button.primary { background: linear-gradient(135deg, #14f195, #0ea5e9); color: #0b0f19; font-weight: 600; border: none; }
+    button.primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    button.primary:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    button.secondary { background: transparent; }
+    .log { max-height: 220px; overflow-y: auto; padding: 12px 16px; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+    .log-entry { padding: 6px 0; border-bottom: 1px solid rgba(30,41,59,0.6); color: var(--text-muted); }
+    .log-entry time { color: #64748b; margin-right: 8px; }
+    .log-entry .tag { color: var(--accent); margin-right: 6px; }
+    footer { margin-top: 40px; text-align: center; color: var(--text-muted); font-size: 0.8rem; }
+    footer a { color: var(--accent); text-decoration: none; }
+    @media (max-width: 700px) { .hide-mobile { display: none; } td, th { padding: 10px 12px; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">
+        <div class="logo-icon">🌊</div>
+        <div>
+          <h1>Solana Yield Agent</h1>
+          <span>Autonomous DeFi Optimizer · Railway Ready</span>
+        </div>
+      </div>
+      <div class="status-pill">
+        <span class="status-dot sim" id="statusDot"></span>
+        <span id="statusText">Connecting…</span>
+      </div>
+    </header>
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-label">Portfolio Value</div>
+        <div class="stat-value green" id="portfolioValue">$—</div>
+        <div class="stat-sub">Simulated</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Best Adj. APY</div>
+        <div class="stat-value purple" id="bestApy">—</div>
+        <div class="stat-sub" id="bestName">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Opportunities</div>
+        <div class="stat-value blue" id="oppCount">0</div>
+        <div class="stat-sub">Scanned this cycle</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Last Decision</div>
+        <div class="stat-value" id="lastAction" style="font-size:1.2rem">—</div>
+        <div class="stat-sub" id="lastTime">—</div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div class="card">
+        <div class="card-header">
+          <h2>Top Risk-Adjusted Opportunities</h2>
+          <button class="secondary" style="width:auto;padding:6px 12px;font-size:0.8rem" onclick="fetchScan()">↻ Refresh</button>
+        </div>
+        <div class="card-body" style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Protocol</th><th>Name</th><th>APY</th>
+                <th class="hide-mobile">Adj. APY</th><th class="hide-mobile">Risk</th>
+                <th>TVL</th><th class="hide-mobile">Score</th>
+              </tr>
+            </thead>
+            <tbody id="oppsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sidebar">
+        <div class="card">
+          <div class="card-header"><h2>Agent Decision</h2></div>
+          <div class="decision-box">
+            <div class="decision-action hold" id="decisionAction">⏸ WAITING</div>
+            <p class="decision-reason" id="decisionReason">Loading…</p>
+            <div class="confidence">
+              <span>Confidence</span>
+              <div class="confidence-bar"><div class="confidence-fill" id="confidenceFill" style="width:0%"></div></div>
+              <span id="confidencePct">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2>Controls</h2></div>
+          <div class="controls">
+            <div>
+              <label>Risk Profile</label>
+              <select id="riskSelect">
+                <option value="conservative">Conservative</option>
+                <option value="medium" selected>Medium</option>
+                <option value="aggressive">Aggressive</option>
+              </select>
+            </div>
+            <div>
+              <label>Mode</label>
+              <select id="modeSelect">
+                <option value="simulate" selected>Simulate</option>
+                <option value="live">Live (requires key)</option>
+              </select>
+            </div>
+            <button class="primary" id="runBtn" onclick="runCycle()">Run Agent Cycle</button>
+            <button class="secondary" id="autoBtn" onclick="toggleAuto()">Start Auto Loop</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2>Activity Log</h2></div>
+          <div class="log" id="activityLog">
+            <div class="log-entry"><time>--</time><span class="tag">[INIT]</span> Dashboard loaded</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Solana Yield Agent · Deployed on Railway ·
+      <a href="https://github.com" target="_blank">GitHub</a>
+    </footer>
+  </div>
+
+  <script>
+    const API = window.location.origin;
+    let autoInterval = null;
+    let isBusy = false;
+
+    function addLog(tag, msg) {
+      const log = document.getElementById("activityLog");
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const entry = document.createElement("div");
+      entry.className = "log-entry";
+      entry.innerHTML = `<time>${time}</time><span class="tag">[${tag}]</span> ${msg}`;
+      log.prepend(entry);
+    }
+
+    function formatTvl(usd) {
+      if (usd >= 1e9) return `$${(usd / 1e9).toFixed(1)}B`;
+      if (usd >= 1e6) return `$${(usd / 1e6).toFixed(0)}M`;
+      return `$${(usd / 1e3).toFixed(0)}K`;
+    }
+
+    function protocolClass(p) {
+      return `protocol-badge protocol-${(p || "kamino").toLowerCase()}`;
+    }
+
+    function setStatus(mode, online = true) {
+      const dot = document.getElementById("statusDot");
+      const text = document.getElementById("statusText");
+      if (!online) { dot.className = "status-dot offline"; text.textContent = "Offline"; return; }
+      if (mode === "live") { dot.className = "status-dot"; text.textContent = "Live Mode"; }
+      else { dot.className = "status-dot sim"; text.textContent = "Simulation Mode"; }
+    }
+
+    function renderTable(opps) {
+      const tbody = document.getElementById("oppsBody");
+      if (!opps || !opps.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No data</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = opps.map((o, i) => `
+        <tr>
+          <td class="rank">${i + 1}</td>
+          <td><span class="${protocolClass(o.protocol)}">${o.protocol}</span></td>
+          <td>${o.name || "—"}</td>
+          <td class="apy">${(o.apy || 0).toFixed(2)}%</td>
+          <td class="hide-mobile apy">${(o.adjustedApy || 0).toFixed(2)}%</td>
+          <td class="hide-mobile">
+            <div class="risk-bar"><div class="risk-fill" style="width:${o.riskScore || 50}%"></div></div>
+            ${o.riskScore || "—"}
+          </td>
+          <td class="tvl">${formatTvl(o.tvlUsd || 0)}</td>
+          <td class="hide-mobile" style="font-family:'JetBrains Mono',monospace">${(o.score || 0).toFixed(2)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function updateDecision(decision) {
+      if (!decision) return;
+      const actionEl = document.getElementById("decisionAction");
+      const reasonEl = document.getElementById("decisionReason");
+      const fill = document.getElementById("confidenceFill");
+      const pct = document.getElementById("confidencePct");
+      const action = (decision.action || "hold").toLowerCase();
+      actionEl.className = "decision-action " + action;
+      const icons = { hold: "⏸ HOLD", rebalance: "🔄 REBALANCE", enter: "▶ ENTER", exit: "⏹ EXIT", compound: "↻ COMPOUND" };
+      actionEl.textContent = icons[action] || action.toUpperCase();
+      reasonEl.textContent = decision.reason || "—";
+      const conf = decision.confidence ?? 0;
+      fill.style.width = (conf * 100) + "%";
+      pct.textContent = Math.round(conf * 100) + "%";
+      document.getElementById("lastAction").textContent = action.toUpperCase();
+      document.getElementById("lastTime").textContent = new Date().toLocaleTimeString();
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch(`${API}/api/status`);
+        if (!res.ok) throw new Error("status failed");
+        const data = await res.json();
+        setStatus(data.mode, true);
+        document.getElementById("portfolioValue").textContent =
+          "$" + (data.totalValueUsd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+        if (data.recentDecisions?.length) {
+          updateDecision(data.recentDecisions[data.recentDecisions.length - 1]);
+        }
+        return data;
+      } catch (e) {
+        setStatus(null, false);
+        addLog("ERROR", "Cannot reach backend — is the server running?");
+        return null;
+      }
+    }
+
+    async function fetchScan() {
+      if (isBusy) return;
+      isBusy = true;
+      document.getElementById("runBtn").disabled = true;
+      addLog("SCAN", "Fetching opportunities…");
+      const risk = document.getElementById("riskSelect").value;
+      try {
+        const res = await fetch(`${API}/api/scan?risk=${risk}`);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || "scan failed");
+        renderTable(data.opportunities);
+        document.getElementById("oppCount").textContent = data.count;
+        if (data.opportunities?.[0]) {
+          document.getElementById("bestApy").textContent = data.opportunities[0].adjustedApy.toFixed(2) + "%";
+          document.getElementById("bestName").textContent = data.opportunities[0].name;
+        }
+        addLog("SCAN", `Loaded ${data.count} opportunities`);
+      } catch (e) {
+        addLog("ERROR", e.message);
+      } finally {
+        isBusy = false;
+        document.getElementById("runBtn").disabled = false;
+      }
+    }
+
+    async function runCycle() {
+      if (isBusy) return;
+      isBusy = true;
+      document.getElementById("runBtn").disabled = true;
+      addLog("AGENT", "Running full cycle…");
+      const risk = document.getElementById("riskSelect").value;
+      const mode = document.getElementById("modeSelect").value;
+      try {
+        await fetch(`${API}/api/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ risk, mode }),
+        });
+        const res = await fetch(`${API}/api/run`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ risk, mode }),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || "run failed");
+        setStatus(data.mode);
+        updateDecision(data.decision);
+        document.getElementById("portfolioValue").textContent =
+          "$" + (data.totalValueUsd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+        addLog("DECISION", `${(data.decision?.action || "hold").toUpperCase()} — ${data.decision?.reason || ""}`);
+        await fetchScan();
+      } catch (e) {
+        addLog("ERROR", e.message);
+      } finally {
+        isBusy = false;
+        document.getElementById("runBtn").disabled = false;
+      }
+    }
+
+    function toggleAuto() {
+      const btn = document.getElementById("autoBtn");
+      if (autoInterval) {
+        clearInterval(autoInterval);
+        autoInterval = null;
+        btn.textContent = "Start Auto Loop";
+        addLog("AGENT", "Auto loop stopped");
+      } else {
+        runCycle();
+        autoInterval = setInterval(runCycle, 60_000);
+        btn.textContent = "Stop Auto Loop";
+        addLog("AGENT", "Auto loop started (60s)");
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      await fetchStatus();
+      await fetchScan();
+    });
+  </script>
+</body>
+</html>
