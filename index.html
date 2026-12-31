@@ -1,0 +1,141 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solana Yield Agent: paper trading demo</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.12.7/umd/Recharts.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+</head><body class="bg-[#0d0a18] text-slate-200 min-h-screen">
+<div id="root" class="p-6">Loading the demo… If this stays, your network is blocking a script CDN. Reload to retry.</div>
+<script>
+const {useState,useEffect,useRef}=React, html=htm.bind(React.createElement);
+const KEY='sya-paper-v1', TICK=15000;
+const RISK={conservative:{prem:3,stop:.07,days:90},balanced:{prem:2,stop:.10,days:180},aggressive:{prem:1,stop:.15,days:365}};
+const usd=n=>(n<0?'-$':'$')+Math.abs(n).toFixed(2), pct=n=>n.toFixed(2)+'%';
+const fresh=()=>({day:0,pos:'usdc',units:100,shares:100,net:100,price:150,synced:false,chg:0,peak:150,cool:0,feesPaid:0,realized:0,earned:0,risk:'balanced',demo:false,status:'Holding',log:[],tx:[],hist:[{day:0,value:100}]});
+const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.shares>=0&&Array.isArray(s.hist)?{...fresh(),...s}:fresh()}catch(e){return fresh()}};
+const value=s=>s.pos==='usdc'?s.units:s.units*s.price;
+const gross=s=>value(s)-s.net, perf=s=>.15*Math.max(0,gross(s));
+const sharePrice=s=>s.shares>1e-9?(value(s)-perf(s))/s.shares:1;
+const cost=v=>v*.0035+.01;
+const addTx=(s,type,amt,fee=0,gas=0)=>{s.tx=[{day:s.day,at:new Date().toLocaleTimeString(),type,amt,fee,gas},...s.tx].slice(0,60)};
+
+function step(prev,r,shock){
+  const s={...prev}, c=RISK[s.risk], j=r.jito.v, u=r.usdc.v;
+  s.day++; s.cool=Math.max(0,s.cool-1);
+  const z=Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
+  s.chg=shock?-.12:Math.max(-.15,Math.min(.15,z*.04));
+  s.price*=1+s.chg;
+  const before=value(s);
+  s.units*=Math.pow(1+(s.pos==='usdc'?u:j)/100,1/365);
+  s.earned+=(s.pos==='usdc'?s.units-before:s.units*s.price-before*(1+s.chg));
+  s.peak=s.pos==='jito'?Math.max(s.peak,s.price):s.price;
+  const V=value(s), dd=1-s.price/s.peak, gain=spread=>V*spread/100*c.days/365;
+  let action='Held', why='';
+  const swap=to=>{const k=cost(V),after=Math.max(0,V-k);s.pos=to;s.units=to==='usdc'?after:after/s.price;s.peak=s.price;
+    action=to==='jito'?'Swapped USDC → SOL → jitoSOL':'Swapped jitoSOL → USDC';
+    addTx(s,action,V,k-(k>.01?.01:0),.01);s.status='Swapping'};
+  s.status='Holding';
+  if(s.pos==='jito'){
+    if(dd>c.stop||s.chg<-c.stop){why=`SOL fell ${pct(100*Math.max(dd,-s.chg))} (limit ${100*c.stop}%). Protecting capital comes before the cost check.`;swap('usdc');s.cool=5}
+    else if(u>j&&gain(u-j)>cost(V)){why=`USDC lending now pays more, and ${usd(gain(u-j))} extra over ${c.days} days beats the ${usd(cost(V))} swap cost.`;swap('usdc')}
+    else why=`jitoSOL still worth holding. SOL is ${pct(100*dd)} below its peak (exit at ${100*c.stop}%).`;
+  }else if(V<=0)why='No funds. Add a simulated deposit.';
+  else if(s.cool>0)why=`Cooling off for ${s.cool} more day(s) after a SOL drop.`;
+  else if(s.chg<=-c.stop)why='SOL is falling too fast to enter.';
+  else if(j<=u+c.prem)why=`jitoSOL beats USDC by only ${pct(j-u)}. ${s.risk} mode needs more than ${c.prem}% to take SOL price risk. USDC lending is the best risk-adjusted choice.`;
+  else if(gain(j-u)<=cost(V))why=`Expected extra ${usd(gain(j-u))} over ${c.days} days does not cover the ${usd(cost(V))} cost.`;
+  else{why=`jitoSOL premium ${pct(j-u)} exceeds ${c.prem}%. Expected ${usd(gain(j-u))} over ${c.days} days vs ${usd(cost(V))} cost.`;swap('jito')}
+  if(s.day%7===0)addTx(s,`Yield earned to date`,s.earned);
+  s.log=[{day:s.day,at:new Date().toLocaleTimeString(),action,why,j,u,chg:s.chg},...s.log].slice(0,40);
+  s.hist=[...s.hist,{day:s.day,value:+value(s).toFixed(2)}].slice(-180);
+  return s;
+}
+
+const getJSON=async url=>{const a=new AbortController(),t=setTimeout(()=>a.abort(),15000);try{const r=await fetch(url,{signal:a.signal});if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}};
+const rate=(v,src)=>({v,src,at:new Date().toLocaleTimeString()});
+
+function useMarket(){
+  const [m,set]=useState(()=>({sol:{v:150,chg:0,live:false,src:'Mock price',at:new Date().toLocaleTimeString()},
+    jito:rate(7.8,'Estimated (7–9% range)'),usdc:rate(5.1,'Simulated'),stake:rate(6.8,'Estimated')}));
+  useEffect(()=>{
+    const price=async()=>{try{const d=(await getJSON('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_24hr_change=true')).solana;
+      if(!(d.usd>0))throw 0;set(m=>({...m,sol:{...rate(d.usd,'Live: CoinGecko'),chg:d.usd_24h_change||0,live:true}}))}
+      catch(e){set(m=>({...m,sol:{...m.sol,src:m.sol.live?'CoinGecko (stale, retrying)':'Mock price (API unavailable)'}}))}};
+    const yields=async()=>{try{const {data}=await getJSON('https://yields.llama.fi/pools');
+      const best=(p,sym)=>data.filter(x=>x.chain==='Solana'&&x.project===p&&x.symbol===sym&&x.apy>0).sort((a,b)=>b.tvlUsd-a.tvlUsd)[0];
+      const j=best('jito-liquid-staking','JITOSOL'),u=best('kamino-lend','USDC');
+      set(m=>({...m,...(j&&{jito:rate(j.apy,'Live: Jito via DefiLlama')}),...(u&&{usdc:rate(u.apy,'Live: Kamino via DefiLlama')})}))}catch(e){}};
+    price();yields();
+    const a=setInterval(price,60000),b=setInterval(yields,600000),
+      d=setInterval(()=>set(m=>m.usdc.src==='Simulated'?{...m,usdc:rate(Math.max(3.5,Math.min(7,m.usdc.v+(Math.random()-.5)*.2)),'Simulated')}:m),30000);
+    return()=>[a,b,d].forEach(clearInterval);
+  },[]);
+  return m;
+}
+
+const Card=({title,children,cls=''})=>html`<section className=${'rounded-2xl border border-white/10 bg-[#17122a] p-4 min-w-0 '+cls}>${title&&html`<h2 className="font-semibold text-white mb-3">${title}</h2>`}${children}</section>`;
+const Btn=({on,children,active})=>html`<button onClick=${on} className=${'rounded-lg px-3 py-2 text-sm font-medium capitalize focus-visible:ring-2 ring-[#14F195] '+(active?'bg-[#9945FF] text-white':'bg-white/10 hover:bg-white/20')}>${children}</button>`;
+const Table=({head,rows,empty})=>rows.length?html`<div className="overflow-auto max-h-72"><table className="w-full text-xs text-left whitespace-nowrap"><thead className="text-slate-400"><tr>${head.map(h=>html`<th key=${h} className="pr-3 py-1">${h}</th>`)}</tr></thead><tbody>${rows.map((r,i)=>html`<tr key=${i} className="border-t border-white/5">${r.map((c,k)=>html`<td key=${k} className="pr-3 py-1">${c}</td>`)}</tr>`)}</tbody></table></div>`:html`<p className="text-sm text-slate-400">${empty}</p>`;
+
+function App(){
+  const R=window.Recharts;
+  const [s,setS]=useState(load),[run,setRun]=useState(false),[speed,setSpeed]=useState(1),[left,setLeft]=useState(TICK),[wd,setWd]=useState(25),[note,setNote]=useState('');
+  const m=useMarket(), acc=useRef(0);
+  const rates=s.demo?{jito:rate(8.2,'Demo scenario'),usdc:rate(4.8,'Demo scenario'),stake:m.stake}:m;
+  const ref=useRef(rates);ref.current=rates;
+  useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}},[s]);
+  useEffect(()=>{if(m.sol.live)setS(p=>p.synced||p.day?p:{...p,price:m.sol.v,peak:m.sol.v,synced:true})},[m.sol]);
+  useEffect(()=>{if(!run)return;let last=Date.now();const id=setInterval(()=>{const n=Date.now();acc.current+=Math.min(n-last,1000)*speed;last=n;
+    if(acc.current>=TICK){acc.current=0;setS(p=>step(p,ref.current))}setLeft(TICK-acc.current)},150);return()=>clearInterval(id)},[run,speed]);
+  const V=value(s),G=gross(s)+s.realized,F=perf(s)+s.feesPaid,N=G-F,apy=(s.pos==='usdc'?rates.usdc.v:rates.jito.v),c=RISK[s.risk];
+  const deposit=a=>setS(p=>{const sh=a/sharePrice(p),n={...p,shares:p.shares+sh,net:p.net+a,units:p.units+(p.pos==='usdc'?a:a/p.price)};addTx(n,'Deposit',a);setNote(`Added ${usd(a)} and minted ${sh.toFixed(2)} shares.`);return n});
+  const withdraw=()=>{if(s.shares<=0||V<=0)return setNote('Nothing to withdraw.');
+    const f=Math.min(1,Math.max(0,wd/100));if(!f)return;const g=V*f,fee=perf(s)*f,k=s.pos==='jito'?Math.min(g-fee,cost(g)):0,got=g-fee-k;
+    const n={...s,shares:s.shares*(1-f),units:s.units*(1-f),net:s.net*(1-f),feesPaid:s.feesPaid+fee,realized:s.realized+gross(s)*f-k};
+    addTx(n,'Withdraw',got,fee+Math.max(0,k-.01),k?.01:0);setS(n);setNote(`Burned ${(s.shares*f).toFixed(2)} shares. You receive ${usd(got)} (performance fee ${usd(fee)}, swap costs ${usd(k)}).`)};
+  const spread=rates.jito.v-rates.usdc.v, edge=spread/100*c.days/365-.0035, daily=100*spread/36500;
+  const stats=[['Portfolio value',usd(V)],['Starting capital','$100.00'],['Net profit or loss',usd(N)],['Net APY after fee',pct(apy*.85)],['Current position',s.pos==='usdc'?'USDC lending':'jitoSOL'],['Share price','$'+sharePrice(s).toFixed(4)]];
+  const best=rates.jito.v>rates.usdc.v+c.prem?'jitoSOL':'USDC lending';
+  const market=[['SOL price',usd(m.sol.v),m.sol],['SOL 24h change',pct(m.sol.chg),m.sol],['USDC lending APY',pct(rates.usdc.v),rates.usdc],['jitoSOL APY',pct(rates.jito.v),rates.jito],['SOL staking APY',pct(rates.stake.v),rates.stake]];
+  const alloc=[{name:'USDC lending',value:s.pos==='usdc'?V:0},{name:'jitoSOL',value:s.pos==='jito'?V:0}];
+  const status=!run?'Paused':left<2500&&speed===1?'Thinking':s.status;
+  return html`<main className="max-w-6xl mx-auto space-y-4">
+  <div className="rounded-xl bg-amber-300 text-black text-sm font-semibold p-3">DEMO ONLY - No real money, no wallet connection, yields are live/estimated and not guaranteed</div>
+  <header><h1 className="text-2xl font-bold text-white">Solana Yield Agent</h1><p className="text-slate-400">You put in $100 of pretend USDC. The agent decides where it earns, and tells you why. Press Start.</p></header>
+  <${Card}><div className="flex flex-wrap items-center gap-2">
+    <${Btn} active=${true} on=${()=>setRun(!run)}>${run?'Pause':'Start demo'}<//>
+    <${Btn} on=${()=>{setRun(false);acc.current=0;setLeft(TICK);setNote('');setS({...fresh(),price:m.sol.v,peak:m.sol.v,synced:m.sol.live})}}>Reset to $100<//>
+    ${[1,10,100].map(x=>html`<${Btn} key=${x} active=${speed===x} on=${()=>setSpeed(x)}>${x}x<//>`)}
+    ${Object.keys(RISK).map(x=>html`<${Btn} key=${x} active=${s.risk===x} on=${()=>setS({...s,risk:x})}>${x}<//>`)}
+    <${Btn} active=${s.demo} on=${()=>setS({...s,demo:!s.demo})}>${s.demo?'Demo rates on':'Use demo rates'}<//>
+    <${Btn} on=${()=>setS(p=>step(p,ref.current,true))}>Test a 12% SOL drop<//>
+  </div>
+  <p className="mt-3 text-sm" aria-live="polite"><span className=${'inline-block w-2 h-2 rounded-full mr-2 bg-[#14F195] '+(run?'animate-ping':'')}></span><b>${status}</b>. Day ${s.day}. ${run&&`Next check in ${(left/speed/1000).toFixed(1)}s.`} Each check is one simulated day.</p>
+  <p className="text-sm text-slate-300 mt-1">${s.log[0]?`${s.log[0].action}: ${s.log[0].why}`:'No decisions yet.'}</p><//>
+  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">${stats.map(([k,v])=>html`<${Card} key=${k}><div className="text-xs text-slate-400">${k}</div><div className=${'text-xl font-bold '+(k.startsWith('Net p')?(N<0?'text-rose-400':'text-[#14F195]'):'text-white')}>${v}</div><//>`)}</div>
+  <p className="text-sm text-slate-400">Gross profit ${usd(G)} minus 15% performance fee ${usd(F)} = net ${usd(N)}. The fee applies to profit only.</p>
+  <${Card} title="Live market"><div className="grid grid-cols-2 md:grid-cols-5 gap-3">${market.map(([k,v,x])=>{const hi=k.startsWith(best);return html`<div key=${k} className=${'rounded-xl p-3 bg-black/30 border '+(hi?'border-[#14F195]':'border-transparent')}><div className="text-xs text-slate-400">${k}${hi?' (best for agent)':''}</div><div className="text-lg font-bold text-white">${v}</div><div className="text-[11px] text-slate-500">${x.src}, updated ${x.at}</div></div>`})}</div>
+    <p className="text-xs text-slate-400 mt-2">The portfolio runs on a simulated SOL price, now ${usd(s.price)} (${pct(100*s.chg)} on the last simulated day).</p><//>
+  <div className="grid md:grid-cols-3 gap-4">
+    <${Card} title="Allocation">${R?html`<div className="h-48"><${R.ResponsiveContainer}><${R.PieChart}><${R.Pie} data=${alloc} dataKey="value" innerRadius=${50} outerRadius=${75} isAnimationActive=${false}><${R.Cell} fill="#9945FF"/><${R.Cell} fill="#14F195"/><//><${R.Tooltip} formatter=${usd}/><${R.Legend}/><//><//></div>`:html`<p>Chart unavailable. 100% ${stats[4][1]}.</p>`}<//>
+    <${Card} title="Value over simulated days" cls="md:col-span-2">${R?html`<div className="h-48"><${R.ResponsiveContainer}><${R.LineChart} data=${s.hist}><${R.XAxis} dataKey="day" stroke="#94a3b8"/><${R.YAxis} domain=${['auto','auto']} stroke="#94a3b8" width=${45}/><${R.Tooltip} formatter=${usd} contentStyle=${{background:'#17122a'}}/><${R.Line} dataKey="value" stroke="#14F195" dot=${false} isAnimationActive=${false}/><//><//></div>`:html`<p>Chart unavailable. Value ${usd(V)}.</p>`}<//>
+  </div>
+  <${Card} title="Deposit and withdraw (simulated)"><div className="flex flex-wrap gap-2 items-center">${[10,50,100].map(a=>html`<${Btn} key=${a} on=${()=>deposit(a)}>Add $${a}<//>`)}
+    <label className="text-sm">Withdraw <input type="number" min="1" max="100" value=${wd} onChange=${e=>setWd(e.target.value)} className="w-16 bg-black/40 rounded p-2"/> %</label><${Btn} on=${withdraw}>Withdraw<//></div>
+    <p className="text-sm mt-2 text-slate-300">${note||`You hold ${s.shares.toFixed(2)} shares.`}</p><//>
+  <${Card} title="Agent decision log"><${Table} empty="Press Start demo to see the first decision." head=${['Day','Time','Action','jitoSOL','USDC','SOL day','Why']} rows=${s.log.map(l=>[l.day,l.at,l.action,pct(l.j),pct(l.u),pct(100*l.chg),l.why])}/><//>
+  <${Card} title="Transaction history"><${Table} empty="No transactions yet." head=${['Day','Time','Type','Amount','Swap fee + slippage / perf. fee','Gas']} rows=${s.tx.map(t=>[t.day,t.at,t.type,usd(t.amt),usd(t.fee),usd(t.gas)])}/><//>
+  <${Card} title="New here? Read this"><div className="grid md:grid-cols-2 gap-4 text-sm text-slate-300">
+    <p><b>How it makes money.</b> USDC earns interest by being lent out. jitoSOL is staked SOL that earns staking rewards. The agent holds whichever pays best for the risk and compounds daily.</p>
+    <p><b>Risks.</b> SOL can lose more in one day than staking earns in a year. A stop only reacts after the fall. Real protocols can be hacked, jitoSOL can trade below its value, and rates change.</p>
+    <p><b>Why $100 is small.</b> ${spread>0?`At today’s gap, jitoSOL earns about $${daily.toFixed(4)} a day more than USDC on $100. Getting in costs ${usd(cost(100))}, so it takes about ${Math.ceil(cost(100)/daily)} days to recover.`:'jitoSOL currently pays no more than USDC, so swapping does not pay.'}</p>
+    <p><b>Minimum sensible swap.</b> ${edge>0?`About ${usd(Math.max(1,.01/edge))} in ${s.risk} mode, if SOL stays flat for ${c.days} days.`:'No size pays off at these rates, because percentage costs exceed the expected gain.'}</p>
+    <p className="md:col-span-2"><b>Demo vs a real wallet.</b> Here the money is a number saved in this browser. A real custody wallet holds private keys that control real funds, every swap is final, and a mistake or theft cannot be undone. Never paste a seed phrase into a demo.</p></div><//>
+  <footer className="text-xs text-slate-500">MIT License, © 2026 maintim86-lab.</footer></main>`;
+}
+class Safe extends React.Component{constructor(p){super(p);this.state={bad:false}}static getDerivedStateFromError(){return{bad:true}}
+  render(){return this.state.bad?html`<div>The demo hit an error. <button className="underline" onClick=${()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()}}>Reset to $100 and reload</button></div>`:this.props.children}}
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${Safe}><${App}/><//>`);
+</script></body></html>
