@@ -4,7 +4,7 @@ import { AgentConfig, RiskLevel } from "../types.js";
 dotenv.config();
 
 export function loadConfig(): AgentConfig {
-  const mode = (process.env.MODE || "simulate") as "simulate" | "live";
+  const mode = "simulate" as "simulate" | "live"; // paper trading only
   const riskLevel = (process.env.RISK_LEVEL || "medium") as RiskLevel;
 
   return {
@@ -14,6 +14,6 @@ export function loadConfig(): AgentConfig {
     maxAllocationPct: parseFloat(process.env.MAX_ALLOCATION_PCT || "40"),
     loopIntervalMinutes: parseInt(process.env.LOOP_INTERVAL_MINUTES || "30", 10),
     rpcUrl: process.env.RPC_URL || "https://api.mainnet-beta.solana.com",
-    privateKey: process.env.PRIVATE_KEY || undefined,
+    privateKey: undefined,
   };
 }

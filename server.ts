@@ -80,7 +80,7 @@ app.post("/api/run", async (req, res) => {
     if (risk && ["conservative", "medium", "aggressive"].includes(risk)) {
       config.riskLevel = risk;
     }
-    if (mode && ["simulate", "live"].includes(mode)) {
+    if (mode && ["simulate"].includes(mode)) {
       config.mode = mode;
     }
 
@@ -114,7 +114,7 @@ app.post("/api/config", (req, res) => {
   if (risk && ["conservative", "medium", "aggressive"].includes(risk)) {
     config.riskLevel = risk;
   }
-  if (mode && ["simulate", "live"].includes(mode)) {
+  if (mode && ["simulate"].includes(mode)) {
     config.mode = mode;
   }
   agent = new YieldAgent(config);
